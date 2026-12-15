@@ -103,6 +103,30 @@
     .thought-dot-2 { animation: thoughtBounce 1.2s infinite 0.2s; }
     .thought-dot-3 { animation: thoughtBounce 1.2s infinite 0.4s; }
 
+    /* Heart / Sparkle particle pop on forehead pet / cheek touch */
+    @keyframes floatSparkle {
+      0% { transform: translateY(0) scale(0.7); opacity: 0; }
+      25% { opacity: 1; }
+      100% { transform: translateY(-28px) scale(1.15); opacity: 0; }
+    }
+
+    .sparkle-anim {
+      animation: floatSparkle 1.35s ease-out forwards;
+    }
+
+    /* Quick head shake for annoyed/startled reaction */
+    @keyframes headShake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-7px); }
+      40% { transform: translateX(7px); }
+      60% { transform: translateX(-5px); }
+      80% { transform: translateX(5px); }
+    }
+
+    .shake-once {
+      animation: headShake 0.42s ease-in-out;
+    }
+
     /* PTT Button active glow */
     .ptt-active {
       box-shadow: 0 0 0 6px var(--oled-dim), 0 0 28px var(--oled-glow);
@@ -135,6 +159,14 @@
     </div>
 
     <div class="flex items-center gap-1.5">
+      <!-- Camera Gaze Tracking Toggle -->
+      <button id="cameraTrackBtn" title="Kamera ile Göz Takibi" class="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 text-zinc-300 transition flex items-center gap-1.5 text-xs">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+        </svg>
+        <span class="hidden sm:inline" id="cameraLabel">Göz Takibi</span>
+      </button>
+
       <!-- Wake Lock Toggle -->
       <button id="wakeLockBtn" title="Ekranı Açık Tut" class="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 text-zinc-300 transition flex items-center gap-1.5 text-xs">
         <svg id="wakeIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -169,6 +201,14 @@
 
   <!-- CENTER OLED FACE STAGE -->
   <main id="faceStage" class="flex-1 flex flex-col items-center justify-center relative px-4 cursor-pointer select-none">
+    <!-- Optional Subtle Camera PiP Preview (shown when camera tracking active & preview enabled) -->
+    <div id="cameraPipBox" class="hidden fixed top-16 left-4 z-20 rounded-2xl overflow-hidden border border-white/15 bg-black/70 shadow-lg backdrop-blur-sm">
+      <div class="relative w-20 h-14 sm:w-24 sm:h-16">
+        <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover scale-x-[-1] opacity-75"></video>
+        <span id="trackTargetDot" class="absolute w-2.5 h-2.5 rounded-full border border-white -translate-x-1/2 -translate-y-1/2 transition-all duration-100 pointer-events-none" style="left:50%; top:50%; background-color: var(--oled-color);"></span>
+      </div>
+    </div>
+
     <!-- Subtle State Pill -->
     <div id="stateLabel" class="mb-2 text-xs uppercase tracking-[0.22em] font-medium opacity-60 transition-opacity" style="color: var(--oled-color);">
       IDLE · HAZIR
@@ -177,6 +217,12 @@
     <!-- Animated SVG OLED Face -->
     <div id="faceContainer" class="w-full max-w-[360px] sm:max-w-[430px] aspect-[16/10] flex items-center justify-center animate-float relative">
       <svg id="mochiSvg" viewBox="0 0 320 200" class="w-full h-full oled-glow overflow-visible">
+        <!-- Floating Hearts / Sparkles (shown during touch reactions) -->
+        <g id="emotionParticles" class="hidden">
+          <path id="particleHeart1" d="M 62 42 C 62 36, 52 36, 52 43 C 52 49, 62 55, 62 55 C 62 55, 72 49, 72 43 C 72 36, 62 36, 62 42 Z" class="oled-fill" />
+          <path id="particleHeart2" d="M 258 36 C 258 30, 248 30, 248 37 C 248 43, 258 49, 258 49 C 258 49, 268 43, 268 37 C 268 30, 258 30, 258 36 Z" class="oled-fill" />
+        </g>
+
         <!-- Thinking Thought Dots (visible only when thinking) -->
         <g id="thinkingDots" class="hidden">
           <circle cx="242" cy="36" r="5" class="oled-fill thought-dot-1" />
@@ -210,6 +256,8 @@
             <line id="leftEyeSleepy" x1="-22" y1="2" x2="22" y2="2" stroke-width="8" stroke-linecap="round" class="oled-stroke hidden" />
             <!-- Dizzy / Love Eye (> <) -->
             <path id="leftEyeLove" d="M -16 -14 L 14 0 L -16 14" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="oled-stroke hidden" />
+            <!-- Annoyed / Dizzy Cross Eye (X) -->
+            <path id="leftEyeCross" d="M -15 -15 L 15 15 M 15 -15 L -15 15" fill="none" stroke-width="8" stroke-linecap="round" class="oled-stroke hidden" />
           </g>
 
           <!-- RIGHT EYE -->
@@ -224,6 +272,8 @@
             <line id="rightEyeSleepy" x1="-22" y1="2" x2="22" y2="2" stroke-width="8" stroke-linecap="round" class="oled-stroke hidden" />
             <!-- Dizzy / Love Eye (> <) -->
             <path id="rightEyeLove" d="M 16 -14 L -14 0 L 16 14" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="oled-stroke hidden" />
+            <!-- Annoyed / Dizzy Cross Eye (X) -->
+            <path id="rightEyeCross" d="M -15 -15 L 15 15 M 15 -15 L -15 15" fill="none" stroke-width="8" stroke-linecap="round" class="oled-stroke hidden" />
           </g>
 
           <!-- EYEBROWS (for smug / thinking / surprised moods) -->
@@ -240,6 +290,8 @@
             <circle id="mouthO" cx="0" cy="2" r="9" fill="none" stroke-width="6" class="oled-stroke hidden" />
             <!-- Thinking wavy/flat line -->
             <line id="mouthThink" x1="-14" y1="2" x2="14" y2="0" stroke-width="6" stroke-linecap="round" class="oled-stroke hidden" />
+            <!-- Grumpy / Annoyed zig-zag mouth -->
+            <path id="mouthGrumpy" d="M -20 4 L -10 -4 L 0 4 L 10 -4 L 20 4" fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" class="oled-stroke hidden" />
           </g>
         </g>
       </svg>
@@ -423,6 +475,18 @@
           <label for="personaInput" class="block text-xs font-medium text-zinc-400 mb-1.5">Mochi Karakteri (System Prompt)</label>
           <textarea id="personaInput" rows="2" class="w-full bg-[#181A22] border border-white/15 rounded-xl px-3 py-2 text-xs text-zinc-200 focus:outline-none"></textarea>
         </div>
+
+        <!-- Interactive Features Toggles (Touch SFX & Camera PiP) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <label class="flex items-center justify-between p-3 rounded-xl bg-[#181A22] border border-white/10 cursor-pointer">
+            <span class="text-xs text-zinc-200">Dokunma Ses Efektleri</span>
+            <input id="sfxToggle" type="checkbox" checked class="w-4 h-4 accent-white" />
+          </label>
+          <label class="flex items-center justify-between p-3 rounded-xl bg-[#181A22] border border-white/10 cursor-pointer">
+            <span class="text-xs text-zinc-200">Kamera Küçük Önizleme</span>
+            <input id="cameraPipToggle" type="checkbox" checked class="w-4 h-4 accent-white" />
+          </label>
+        </div>
       </div>
 
       <!-- Modal Footer -->
@@ -483,13 +547,15 @@
       voiceURI: '',
       pitch: 1.15,
       rate: 1.05,
-      persona: DEFAULT_PERSONA
+      persona: DEFAULT_PERSONA,
+      sfxEnabled: true,
+      showCameraPip: true
     };
 
     // Runtime state
     let botState = 'IDLE'; // 'IDLE' | 'LISTENING' | 'THINKING' | 'TALKING'
     let currentMoodIndex = 0;
-    const IDLE_MOODS = ['normal', 'happy', 'sleepy', 'love', 'smug'];
+    const IDLE_MOODS = ['normal', 'happy', 'sleepy', 'love', 'smug', 'annoyed'];
     let chatHistory = [];
     let isToyMode = false;
     let wakeLockSentinel = null;
@@ -497,6 +563,25 @@
     let isListening = false;
     let mouthAnimTimer = null;
     let idleLoopTimer = null;
+
+    // Camera Gaze Tracking State
+    let isCameraTracking = false;
+    let cameraStream = null;
+    let gazeLoopTimer = null;
+    let faceDetectorInstance = null;
+    let prevGrayFrame = null;
+    let targetGaze = { x: 0, y: 0 };
+    let currentGaze = { x: 0, y: 0 };
+    let gazeSmoothRaf = null;
+    const offscreenCanvas = document.createElement('canvas');
+    offscreenCanvas.width = 64;
+    offscreenCanvas.height = 48;
+    const offscreenCtx = offscreenCanvas.getContext('2d', { willReadFrequently: true });
+
+    // Touch Emotion Reaction State
+    let touchReactionTimer = null;
+    let recentTapTimestamps = [];
+    let sharedAudioCtx = null;
 
     // ---------------------------------------------------------
     // 2. DOM REFERENCES
@@ -506,12 +591,20 @@
       bottomBar: document.getElementById('bottomBar'),
       exitToyModeBtn: document.getElementById('exitToyModeBtn'),
       toyModeBtn: document.getElementById('toyModeBtn'),
+      cameraTrackBtn: document.getElementById('cameraTrackBtn'),
+      cameraLabel: document.getElementById('cameraLabel'),
+      cameraPipBox: document.getElementById('cameraPipBox'),
+      cameraVideo: document.getElementById('cameraVideo'),
+      trackTargetDot: document.getElementById('trackTargetDot'),
       wakeLockBtn: document.getElementById('wakeLockBtn'),
       wakeLabel: document.getElementById('wakeLabel'),
       modeBadge: document.getElementById('modeBadge'),
       stateLabel: document.getElementById('stateLabel'),
       faceStage: document.getElementById('faceStage'),
+      faceContainer: document.getElementById('faceContainer'),
+      mochiSvg: document.getElementById('mochiSvg'),
       faceFeaturesGroup: document.getElementById('faceFeaturesGroup'),
+      emotionParticles: document.getElementById('emotionParticles'),
       thinkingDots: document.getElementById('thinkingDots'),
       listeningWaves: document.getElementById('listeningWaves'),
       blushLeft: document.getElementById('blushLeft'),
@@ -522,11 +615,13 @@
       leftEyeHappy: document.getElementById('leftEyeHappy'),
       leftEyeSleepy: document.getElementById('leftEyeSleepy'),
       leftEyeLove: document.getElementById('leftEyeLove'),
+      leftEyeCross: document.getElementById('leftEyeCross'),
       rightEyeRect: document.getElementById('rightEyeRect'),
       rightEyeShine: document.getElementById('rightEyeShine'),
       rightEyeHappy: document.getElementById('rightEyeHappy'),
       rightEyeSleepy: document.getElementById('rightEyeSleepy'),
       rightEyeLove: document.getElementById('rightEyeLove'),
+      rightEyeCross: document.getElementById('rightEyeCross'),
       leftBrow: document.getElementById('leftBrow'),
       rightBrow: document.getElementById('rightBrow'),
       // Mouths
@@ -534,6 +629,7 @@
       mouthTalk: document.getElementById('mouthTalk'),
       mouthO: document.getElementById('mouthO'),
       mouthThink: document.getElementById('mouthThink'),
+      mouthGrumpy: document.getElementById('mouthGrumpy'),
       // Transcript & Controls
       userTranscript: document.getElementById('userTranscript'),
       mochiReply: document.getElementById('mochiReply'),
@@ -563,6 +659,8 @@
       rateRange: document.getElementById('rateRange'),
       rateVal: document.getElementById('rateVal'),
       personaInput: document.getElementById('personaInput'),
+      sfxToggle: document.getElementById('sfxToggle'),
+      cameraPipToggle: document.getElementById('cameraPipToggle'),
       toastBox: document.getElementById('toastBox')
     };
 
@@ -628,14 +726,14 @@
     // ---------------------------------------------------------
     function hideAllEyeVariants() {
       [
-        els.leftEyeRect, els.leftEyeShine, els.leftEyeHappy, els.leftEyeSleepy, els.leftEyeLove,
-        els.rightEyeRect, els.rightEyeShine, els.rightEyeHappy, els.rightEyeSleepy, els.rightEyeLove,
+        els.leftEyeRect, els.leftEyeShine, els.leftEyeHappy, els.leftEyeSleepy, els.leftEyeLove, els.leftEyeCross,
+        els.rightEyeRect, els.rightEyeShine, els.rightEyeHappy, els.rightEyeSleepy, els.rightEyeLove, els.rightEyeCross,
         els.leftBrow, els.rightBrow
       ].forEach(el => el.classList.add('hidden'));
     }
 
     function hideAllMouthVariants() {
-      [els.mouthIdle, els.mouthTalk, els.mouthO, els.mouthThink].forEach(el => el.classList.add('hidden'));
+      [els.mouthIdle, els.mouthTalk, els.mouthO, els.mouthThink, els.mouthGrumpy].forEach(el => el.classList.add('hidden'));
     }
 
     function setEyeDimensions(height, yOffset = -26, rx = 22) {
@@ -725,6 +823,13 @@
           els.rightBrow.classList.remove('hidden');
           els.mouthIdle.classList.remove('hidden');
           break;
+        case 'annoyed':
+          els.leftEyeCross.classList.remove('hidden');
+          els.rightEyeCross.classList.remove('hidden');
+          els.leftBrow.classList.remove('hidden');
+          els.rightBrow.classList.remove('hidden');
+          els.mouthGrumpy.classList.remove('hidden');
+          break;
         default: // 'normal'
           els.leftEyeRect.classList.remove('hidden');
           els.rightEyeRect.classList.remove('hidden');
@@ -742,7 +847,7 @@
       els.listeningWaves.classList.toggle('hidden', newState !== 'LISTENING');
 
       const stateNames = {
-        IDLE: 'IDLE · HAZIR',
+        IDLE: isCameraTracking ? 'GÖZ TAKİBİ AKTİF' : 'IDLE · HAZIR',
         LISTENING: 'DİNLİYOR...',
         THINKING: 'DÜŞÜNÜYOR...',
         TALKING: 'KONUŞUYOR'
@@ -762,7 +867,7 @@
       }
 
       if (newState === 'IDLE') {
-        setGaze(0, 0);
+        if (!isCameraTracking) setGaze(0, 0);
         renderExpression(IDLE_MOODS[currentMoodIndex]);
       } else {
         renderExpression();
@@ -799,14 +904,15 @@
         const roll = Math.random();
         if (roll < 0.45) {
           triggerBlink();
-        } else if (roll < 0.8) {
-          // Random glance
-          const gx = Math.floor((Math.random() - 0.5) * 26);
-          const gy = Math.floor((Math.random() - 0.5) * 14);
-          setGaze(gx, gy);
-        } else {
-          // Return center
-          setGaze(0, 0);
+        } else if (!isCameraTracking) {
+          // Only perform random autonomous glances when camera gaze tracking is OFF
+          if (roll < 0.8) {
+            const gx = Math.floor((Math.random() - 0.5) * 26);
+            const gy = Math.floor((Math.random() - 0.5) * 14);
+            setGaze(gx, gy);
+          } else {
+            setGaze(0, 0);
+          }
         }
       }, 2100);
     }
@@ -860,8 +966,337 @@
     function cycleNextFaceMood() {
       if (botState !== 'IDLE') return;
       currentMoodIndex = (currentMoodIndex + 1) % IDLE_MOODS.length;
-      setGaze(0, 0);
+      if (!isCameraTracking) setGaze(0, 0);
       renderExpression(IDLE_MOODS[currentMoodIndex]);
+    }
+
+    // ---------------------------------------------------------
+    // 4B. CUTE MICRO-SOUND SYNTHESIZER (WEB AUDIO API)
+    // ---------------------------------------------------------
+    function playMochiSound(type) {
+      if (!settings.sfxEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+        if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume();
+
+        const now = sharedAudioCtx.currentTime;
+        const osc = sharedAudioCtx.createOscillator();
+        const gain = sharedAudioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(sharedAudioCtx.destination);
+
+        if (type === 'purr') {
+          // Warm happy double chirp (forehead pet)
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(780, now + 0.14);
+          osc.frequency.exponentialRampToValueAtTime(920, now + 0.26);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+          osc.start(now);
+          osc.stop(now + 0.29);
+        } else if (type === 'startle') {
+          // Quick surprised squeak (eye poke)
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(880, now);
+          osc.frequency.exponentialRampToValueAtTime(420, now + 0.14);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+          osc.start(now);
+          osc.stop(now + 0.16);
+        } else if (type === 'giggle') {
+          // Cute bouncy two-note giggle (cheek touch)
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(660, now);
+          osc.frequency.setValueAtTime(880, now + 0.09);
+          osc.frequency.setValueAtTime(740, now + 0.18);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+          osc.start(now);
+          osc.stop(now + 0.28);
+        } else if (type === 'grumpy') {
+          // Playful low grumble beep (rapid taps)
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(240, now);
+          osc.frequency.linearRampToValueAtTime(165, now + 0.24);
+          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+          osc.start(now);
+          osc.stop(now + 0.27);
+        } else {
+          // Default cheerful boop (mouth/chin)
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(580, now);
+          osc.frequency.exponentialRampToValueAtTime(760, now + 0.12);
+          gain.gain.setValueAtTime(0.07, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+          osc.start(now);
+          osc.stop(now + 0.15);
+        }
+      } catch (e) {
+        // Ignore audio errors if blocked
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 4C. INTERACTIVE FACE TOUCH ZONES & EMOTIONAL REACTIONS
+    // ---------------------------------------------------------
+    function triggerParticles() {
+      els.emotionParticles.classList.remove('hidden', 'sparkle-anim');
+      void els.emotionParticles.offsetWidth; // Force reflow
+      els.emotionParticles.classList.add('sparkle-anim');
+      setTimeout(() => {
+        els.emotionParticles.classList.add('hidden');
+      }, 1350);
+    }
+
+    function triggerHeadShake() {
+      els.faceContainer.classList.remove('shake-once');
+      void els.faceContainer.offsetWidth;
+      els.faceContainer.classList.add('shake-once');
+    }
+
+    function handleFaceZoneTouch(clientX, clientY) {
+      if (botState !== 'IDLE') return;
+
+      const now = Date.now();
+      recentTapTimestamps = recentTapTimestamps.filter(t => now - t < 1600);
+      recentTapTimestamps.push(now);
+
+      clearTimeout(touchReactionTimer);
+
+      // 1. Check rapid repeated taps (>= 4 taps within 1.6s) -> Annoyed / Dizzy!
+      if (recentTapTimestamps.length >= 4) {
+        recentTapTimestamps = [];
+        currentMoodIndex = IDLE_MOODS.indexOf('annoyed');
+        renderExpression('annoyed');
+        triggerHeadShake();
+        playMochiSound('grumpy');
+        els.stateLabel.textContent = 'HUYSUZLANDI! (> _ <)';
+
+        touchReactionTimer = setTimeout(() => {
+          if (botState === 'IDLE') {
+            currentMoodIndex = 0;
+            renderExpression('normal');
+            els.stateLabel.textContent = isCameraTracking ? 'GÖZ TAKİBİ AKTİF' : 'IDLE · HAZIR';
+          }
+        }, 2500);
+        return;
+      }
+
+      // 2. Map click/touch coordinates into SVG viewBox (0..320 x 0..200)
+      const rect = els.mochiSvg.getBoundingClientRect();
+      const normX = ((clientX - rect.left) / Math.max(1, rect.width)) * 320;
+      const normY = ((clientY - rect.top) / Math.max(1, rect.height)) * 200;
+
+      let reactionMood = 'happy';
+      let reactionLabel = 'MUTLU · OKŞANDI';
+      let soundType = 'purr';
+
+      if (normY < 62) {
+        // Forehead / Top of head -> Blissful pet (^ ^) + hearts
+        reactionMood = 'happy';
+        reactionLabel = 'KEYİFLİ · (^ ^)';
+        soundType = 'purr';
+        triggerParticles();
+      } else if (normY >= 62 && normY <= 122 && (normX < 90 || normX > 230)) {
+        // Cheeks -> Blushing shy love (> <) + hearts
+        reactionMood = 'love';
+        reactionLabel = 'UTANDI · (> <)';
+        soundType = 'giggle';
+        triggerParticles();
+      } else if (normY >= 62 && normY <= 122) {
+        // Eyes -> Startled squint
+        reactionMood = 'smug';
+        reactionLabel = 'ŞAŞIRDI · (o_O)';
+        soundType = 'startle';
+        triggerHeadShake();
+      } else {
+        // Mouth / Chin -> Playful happy chirp
+        reactionMood = 'happy';
+        reactionLabel = 'NEŞELİ · (:3)';
+        soundType = 'boop';
+      }
+
+      currentMoodIndex = Math.max(0, IDLE_MOODS.indexOf(reactionMood));
+      renderExpression(reactionMood);
+      playMochiSound(soundType);
+      els.stateLabel.textContent = reactionLabel;
+
+      touchReactionTimer = setTimeout(() => {
+        if (botState === 'IDLE') {
+          currentMoodIndex = 0;
+          renderExpression('normal');
+          els.stateLabel.textContent = isCameraTracking ? 'GÖZ TAKİBİ AKTİF' : 'IDLE · HAZIR';
+        }
+      }, 2200);
+    }
+
+    // ---------------------------------------------------------
+    // 4D. CAMERA-BASED GAZE TRACKING (FOLLOW VIEWER)
+    // ---------------------------------------------------------
+    function updateGazeSmoothLoop() {
+      if (!isCameraTracking) return;
+
+      // Smooth LERP interpolation for natural eye motion
+      currentGaze.x += (targetGaze.x - currentGaze.x) * 0.16;
+      currentGaze.y += (targetGaze.y - currentGaze.y) * 0.16;
+
+      if (botState === 'IDLE' || botState === 'LISTENING') {
+        setGaze(currentGaze.x.toFixed(1), currentGaze.y.toFixed(1));
+      }
+
+      gazeSmoothRaf = requestAnimationFrame(updateGazeSmoothLoop);
+    }
+
+    async function analyzeCameraFrame() {
+      if (!isCameraTracking || !els.cameraVideo || els.cameraVideo.readyState < 2) return;
+
+      const w = offscreenCanvas.width;
+      const h = offscreenCanvas.height;
+      offscreenCtx.drawImage(els.cameraVideo, 0, 0, w, h);
+
+      let foundX = null;
+      let foundY = null;
+
+      // 1. Try native Chrome FaceDetector API if supported
+      if (faceDetectorInstance) {
+        try {
+          const faces = await faceDetectorInstance.detect(offscreenCanvas);
+          if (faces && faces.length > 0) {
+            const box = faces[0].boundingBox;
+            foundX = (box.x + box.width / 2) / w;
+            foundY = (box.y + box.height / 2) / h;
+          }
+        } catch (e) {
+          faceDetectorInstance = null;
+        }
+      }
+
+      // 2. Fallback: Lightweight Skin-Tone + Motion Centroid Tracking
+      if (foundX === null) {
+        const frame = offscreenCtx.getImageData(0, 0, w, h).data;
+        let sumX = 0;
+        let sumY = 0;
+        let totalWeight = 0;
+
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const idx = (y * w + x) * 4;
+            const r = frame[idx];
+            const g = frame[idx + 1];
+            const b = frame[idx + 2];
+            const gray = (r + g + b) / 3;
+
+            let weight = 0;
+            // Broad skin-tone heuristic in RGB
+            if (r > 85 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 12) {
+              weight += 2.0;
+            }
+            // Frame-to-frame motion delta
+            if (prevGrayFrame) {
+              const diff = Math.abs(gray - prevGrayFrame[y * w + x]);
+              if (diff > 22) weight += diff * 0.12;
+            }
+
+            if (weight > 0) {
+              sumX += x * weight;
+              sumY += y * weight;
+              totalWeight += weight;
+            }
+          }
+        }
+
+        // Store current grayscale buffer for next frame diff
+        if (!prevGrayFrame) prevGrayFrame = new Float32Array(w * h);
+        for (let i = 0; i < w * h; i++) {
+          const idx = i * 4;
+          prevGrayFrame[i] = (frame[idx] + frame[idx + 1] + frame[idx + 2]) / 3;
+        }
+
+        if (totalWeight > 25) {
+          foundX = sumX / totalWeight / w;
+          foundY = sumY / totalWeight / h;
+        }
+      }
+
+      if (foundX !== null && foundY !== null) {
+        // Mirror X coordinate so eyes follow viewer naturally like a mirror
+        const mirroredX = 1 - foundX;
+        targetGaze.x = (mirroredX - 0.5) * 44; // Max +-22px horizontal eye shift
+        targetGaze.y = (foundY - 0.5) * 26;    // Max +-13px vertical eye shift
+
+        els.trackTargetDot.style.left = `${Math.round(mirroredX * 100)}%`;
+        els.trackTargetDot.style.top = `${Math.round(foundY * 100)}%`;
+      }
+    }
+
+    async function toggleCameraTracking() {
+      if (isCameraTracking) {
+        stopCameraTracking();
+        showToast('Kamera göz takibi kapatıldı.');
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('Bu tarayıcı kamera erişimini desteklemiyor.');
+        return;
+      }
+
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 160 }, height: { ideal: 120 } },
+          audio: false
+        });
+
+        els.cameraVideo.srcObject = cameraStream;
+        await els.cameraVideo.play();
+
+        if ('FaceDetector' in window) {
+          try {
+            faceDetectorInstance = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
+          } catch (e) {
+            faceDetectorInstance = null;
+          }
+        }
+
+        isCameraTracking = true;
+        prevGrayFrame = null;
+        els.cameraTrackBtn.classList.add('border-emerald-400/50', 'text-emerald-300');
+        els.cameraPipBox.classList.toggle('hidden', !settings.showCameraPip);
+        if (botState === 'IDLE') els.stateLabel.textContent = 'GÖZ TAKİBİ AKTİF';
+
+        // Run detection at ~8 FPS (125ms) to keep mobile battery & heat low
+        clearInterval(gazeLoopTimer);
+        gazeLoopTimer = setInterval(analyzeCameraFrame, 125);
+        cancelAnimationFrame(gazeSmoothRaf);
+        gazeSmoothRaf = requestAnimationFrame(updateGazeSmoothLoop);
+
+        showToast('Göz takibi aktif! Mochi seni izliyor.');
+      } catch (err) {
+        console.warn('Camera access failed:', err);
+        stopCameraTracking();
+        showToast('Kamera izni verilmedi veya kamera bulunamadı.');
+      }
+    }
+
+    function stopCameraTracking() {
+      isCameraTracking = false;
+      clearInterval(gazeLoopTimer);
+      cancelAnimationFrame(gazeSmoothRaf);
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(track => track.stop());
+        cameraStream = null;
+      }
+      els.cameraVideo.srcObject = null;
+      els.cameraPipBox.classList.add('hidden');
+      els.cameraTrackBtn.classList.remove('border-emerald-400/50', 'text-emerald-300');
+      targetGaze = { x: 0, y: 0 };
+      currentGaze = { x: 0, y: 0 };
+      setGaze(0, 0);
+      if (botState === 'IDLE') els.stateLabel.textContent = 'IDLE · HAZIR';
     }
 
     // ---------------------------------------------------------
@@ -1198,13 +1633,21 @@
     // ---------------------------------------------------------
     // 9. EVENT LISTENERS & INITIALIZATION
     // ---------------------------------------------------------
-    // Tap on face stage -> cycle cute expressions + playful bounce
-    els.faceStage.addEventListener('click', () => {
-      if (botState === 'IDLE') {
-        cycleNextFaceMood();
-        setGaze(0, -8);
-        setTimeout(() => setGaze(0, 0), 180);
+    // Tap on specific zones of Mochi's face -> distinct emotional reactions
+    els.mochiSvg.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleFaceZoneTouch(e.clientX, e.clientY);
+    });
+
+    // Tap outside SVG on stage -> gentle bounce / mood cycle
+    els.faceStage.addEventListener('click', (e) => {
+      if (e.target === els.faceStage && botState === 'IDLE') {
+        handleFaceZoneTouch(e.clientX, e.clientY);
       }
+    });
+
+    els.cameraTrackBtn.addEventListener('click', () => {
+      toggleCameraTracking();
     });
 
     els.nextFaceBtn.addEventListener('click', () => {
@@ -1247,6 +1690,8 @@
       els.rateRange.value = settings.rate;
       els.rateVal.textContent = settings.rate;
       els.personaInput.value = settings.persona;
+      els.sfxToggle.checked = settings.sfxEnabled !== false;
+      els.cameraPipToggle.checked = settings.showCameraPip !== false;
       els.apiHelpLink.href = PROVIDER_DEFAULTS[settings.provider]?.helpUrl || '#';
       els.settingsModal.classList.remove('hidden');
     });
@@ -1312,10 +1757,21 @@
       settings.pitch = parseFloat(els.pitchRange.value);
       settings.rate = parseFloat(els.rateRange.value);
       settings.persona = els.personaInput.value.trim() || DEFAULT_PERSONA;
+      settings.sfxEnabled = els.sfxToggle.checked;
+      settings.showCameraPip = els.cameraPipToggle.checked;
+
+      if (isCameraTracking) {
+        els.cameraPipBox.classList.toggle('hidden', !settings.showCameraPip);
+      }
 
       saveSettingsToStorage();
       els.settingsModal.classList.add('hidden');
       showToast('Ayarlar kaydedildi!');
+    });
+
+    // Clean up camera stream on page unload
+    window.addEventListener('beforeunload', () => {
+      stopCameraTracking();
     });
 
     // Boot Sequence
