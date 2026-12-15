@@ -1,0 +1,1330 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#050507" />
+  <title>Dasai Mochi Bot — Pocket AI Companion</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --oled-color: #E89A8B;
+      --oled-glow: rgba(232, 154, 139, 0.42);
+      --oled-dim: rgba(232, 154, 139, 0.14);
+      --bg-pitch: #050507;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    input, textarea, select {
+      user-select: text;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: var(--bg-pitch);
+      color: #F4F4F6;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overscroll-behavior: none;
+    }
+
+    /* Subtle OLED scanline / pixel grid texture */
+    .oled-screen {
+      background:
+        radial-gradient(circle at 50% 45%, var(--oled-dim) 0%, rgba(5, 5, 7, 0.96) 68%),
+        repeating-linear-gradient(
+          0deg,
+          rgba(255, 255, 255, 0.015) 0px,
+          rgba(255, 255, 255, 0.015) 1px,
+          transparent 1px,
+          transparent 3px
+        );
+      transition: background 0.4s ease;
+    }
+
+    /* SVG OLED Glow */
+    .oled-glow {
+      filter: drop-shadow(0 0 10px var(--oled-glow)) drop-shadow(0 0 24px var(--oled-dim));
+      transition: filter 0.3s ease;
+    }
+
+    .oled-fill {
+      fill: var(--oled-color);
+      transition: fill 0.35s ease;
+    }
+
+    .oled-stroke {
+      stroke: var(--oled-color);
+      transition: stroke 0.35s ease;
+    }
+
+    /* Floating idle breathing animation */
+    @keyframes mochiFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+
+    .animate-float {
+      animation: mochiFloat 3.6s ease-in-out infinite;
+    }
+
+    /* Listening pulse ring */
+    @keyframes pulseRing {
+      0% { transform: scale(0.92); opacity: 0.75; }
+      70% { transform: scale(1.28); opacity: 0; }
+      100% { transform: scale(1.28); opacity: 0; }
+    }
+
+    .listening-ring {
+      animation: pulseRing 1.4s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+
+    /* Thinking dots */
+    @keyframes thoughtBounce {
+      0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
+      40% { transform: translateY(-7px); opacity: 1; }
+    }
+
+    .thought-dot-1 { animation: thoughtBounce 1.2s infinite 0.0s; }
+    .thought-dot-2 { animation: thoughtBounce 1.2s infinite 0.2s; }
+    .thought-dot-3 { animation: thoughtBounce 1.2s infinite 0.4s; }
+
+    /* PTT Button active glow */
+    .ptt-active {
+      box-shadow: 0 0 0 6px var(--oled-dim), 0 0 28px var(--oled-glow);
+      transform: scale(0.96);
+    }
+
+    /* Custom thin scrollbar for settings modal */
+    ::-webkit-scrollbar {
+      width: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0d0e12;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #272932;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="oled-screen flex flex-col justify-between relative">
+
+  <!-- TOP STATUS BAR (Hidden in Face-Toy Mode) -->
+  <header id="topBar" class="w-full px-4 pt-3 pb-2 flex items-center justify-between z-20 transition-all duration-300">
+    <div class="flex items-center gap-2">
+      <span id="statusDot" class="w-2.5 h-2.5 rounded-full inline-block" style="background-color: var(--oled-color); box-shadow: 0 0 8px var(--oled-color);"></span>
+      <span class="font-semibold text-sm tracking-wide text-zinc-200" style="font-family: 'Fredoka', sans-serif;">MOCHI</span>
+      <span id="modeBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-zinc-400">
+        Demo Modu
+      </span>
+    </div>
+
+    <div class="flex items-center gap-1.5">
+      <!-- Wake Lock Toggle -->
+      <button id="wakeLockBtn" title="Ekranı Açık Tut" class="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 text-zinc-300 transition flex items-center gap-1.5 text-xs">
+        <svg id="wakeIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+        </svg>
+        <span class="hidden sm:inline" id="wakeLabel">Ekran Açık</span>
+      </button>
+
+      <!-- Face-Toy Mode Toggle -->
+      <button id="toyModeBtn" title="Sadece Yüz Oyuncağı Modu" class="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 text-zinc-300 transition flex items-center gap-1.5 text-xs">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M14.828 14.828a4 4 0 01-5.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span class="hidden sm:inline">Yüz Modu</span>
+      </button>
+
+      <!-- Settings Drawer Button -->
+      <button id="openSettingsBtn" title="API & Ses Ayarları" class="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 text-zinc-300 transition flex items-center gap-1.5 text-xs">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span>Ayarlar</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- EXIT FACE-TOY MODE FLOATING BUTTON (Visible only in Face-Toy Mode) -->
+  <button id="exitToyModeBtn" class="hidden fixed top-4 right-4 z-30 px-3 py-2 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-xs text-zinc-300 hover:bg-white/20 active:scale-95 transition">
+    Kontrolleri Göster
+  </button>
+
+  <!-- CENTER OLED FACE STAGE -->
+  <main id="faceStage" class="flex-1 flex flex-col items-center justify-center relative px-4 cursor-pointer select-none">
+    <!-- Subtle State Pill -->
+    <div id="stateLabel" class="mb-2 text-xs uppercase tracking-[0.22em] font-medium opacity-60 transition-opacity" style="color: var(--oled-color);">
+      IDLE · HAZIR
+    </div>
+
+    <!-- Animated SVG OLED Face -->
+    <div id="faceContainer" class="w-full max-w-[360px] sm:max-w-[430px] aspect-[16/10] flex items-center justify-center animate-float relative">
+      <svg id="mochiSvg" viewBox="0 0 320 200" class="w-full h-full oled-glow overflow-visible">
+        <!-- Thinking Thought Dots (visible only when thinking) -->
+        <g id="thinkingDots" class="hidden">
+          <circle cx="242" cy="36" r="5" class="oled-fill thought-dot-1" />
+          <circle cx="260" cy="28" r="6" class="oled-fill thought-dot-2" />
+          <circle cx="280" cy="20" r="7" class="oled-fill thought-dot-3" />
+        </g>
+
+        <!-- Listening Audio Waves (visible only when listening) -->
+        <g id="listeningWaves" class="hidden">
+          <rect x="26" y="84" width="6" height="32" rx="3" class="oled-fill opacity-75" id="waveL1" />
+          <rect x="38" y="72" width="6" height="56" rx="3" class="oled-fill opacity-90" id="waveL2" />
+          <rect x="276" y="72" width="6" height="56" rx="3" class="oled-fill opacity-90" id="waveR1" />
+          <rect x="288" y="84" width="6" height="32" rx="3" class="oled-fill opacity-75" id="waveR2" />
+        </g>
+
+        <!-- Cheek Blush (subtle glowing ovals) -->
+        <ellipse id="blushLeft" cx="72" cy="126" rx="14" ry="7" class="oled-fill opacity-20 transition-opacity duration-300" />
+        <ellipse id="blushRight" cx="248" cy="126" rx="14" ry="7" class="oled-fill opacity-20 transition-opacity duration-300" />
+
+        <!-- Dynamic Eye Group (moved smoothly by JS gaze & bounce) -->
+        <g id="faceFeaturesGroup" transform="translate(0, 0)">
+          <!-- LEFT EYE -->
+          <g id="leftEyeGroup" transform="translate(102, 88)">
+            <!-- Normal / Blinkable Pill Eye -->
+            <rect id="leftEyeRect" x="-22" y="-26" width="44" height="52" rx="22" class="oled-fill" />
+            <!-- Eye Shine Dot -->
+            <circle id="leftEyeShine" cx="-7" cy="-10" r="5.5" fill="#050507" />
+            <!-- Happy Arc Eye (^ ^) -->
+            <path id="leftEyeHappy" d="M -22 8 Q 0 -22 22 8" fill="none" stroke-width="8" stroke-linecap="round" class="oled-stroke hidden" />
+            <!-- Sleepy / Closed Eye (- -) -->
+            <line id="leftEyeSleepy" x1="-22" y1="2" x2="22" y2="2" stroke-width="8" stroke-linecap="round" class="oled-stroke hidden" />
+            <!-- Dizzy / Love Eye (> <) -->
+            <path id="leftEyeLove" d="M -16 -14 L 14 0 L -16 14" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="oled-stroke hidden" />
+          </g>
+
+          <!-- RIGHT EYE -->
+          <g id="rightEyeGroup" transform="translate(218, 88)">
+            <!-- Normal / Blinkable Pill Eye -->
+            <rect id="rightEyeRect" x="-22" y="-26" width="44" height="52" rx="22" class="oled-fill" />
+            <!-- Eye Shine Dot -->
+            <circle id="rightEyeShine" cx="-7" cy="-10" r="5.5" fill="#050507" />
+            <!-- Happy Arc Eye (^ ^) -->
+            <path id="rightEyeHappy" d="M -22 8 Q 0 -22 22 8" fill="none" stroke-width="8" stroke-linecap="round" class="oled-stroke hidden" />
+            <!-- Sleepy / Closed Eye (- -) -->
+            <line id="rightEyeSleepy" x1="-22" y1="2" x2="22" y2="2" stroke-width="8" stroke-linecap="round" class="oled-stroke hidden" />
+            <!-- Dizzy / Love Eye (> <) -->
+            <path id="rightEyeLove" d="M 16 -14 L -14 0 L 16 14" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" class="oled-stroke hidden" />
+          </g>
+
+          <!-- EYEBROWS (for smug / thinking / surprised moods) -->
+          <line id="leftBrow" x1="80" y1="50" x2="122" y2="54" stroke-width="6" stroke-linecap="round" class="oled-stroke hidden" />
+          <line id="rightBrow" x1="198" y1="54" x2="240" y2="50" stroke-width="6" stroke-linecap="round" class="oled-stroke hidden" />
+
+          <!-- MOUTH GROUP -->
+          <g id="mouthGroup" transform="translate(160, 142)">
+            <!-- Default cute cat/mochi smile -->
+            <path id="mouthIdle" d="M -18 -2 Q -9 10 0 0 Q 9 10 18 -2" fill="none" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" class="oled-stroke" />
+            <!-- Talking dynamic mouth (animated height/width) -->
+            <rect id="mouthTalk" x="-16" y="-6" width="32" height="12" rx="8" class="oled-fill hidden" />
+            <!-- Surprised / Listening 'o' mouth -->
+            <circle id="mouthO" cx="0" cy="2" r="9" fill="none" stroke-width="6" class="oled-stroke hidden" />
+            <!-- Thinking wavy/flat line -->
+            <line id="mouthThink" x1="-14" y1="2" x2="14" y2="0" stroke-width="6" stroke-linecap="round" class="oled-stroke hidden" />
+          </g>
+        </g>
+      </svg>
+    </div>
+
+    <!-- Subtitle / Transcript Overlay -->
+    <div id="transcriptBox" class="w-full max-w-md mt-2 px-4 py-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.08] backdrop-blur-sm text-center min-h-[58px] flex flex-col justify-center transition-all">
+      <p id="userTranscript" class="text-[11px] text-zinc-400 truncate mb-0.5 hidden"></p>
+      <p id="mochiReply" class="text-sm text-zinc-100 leading-snug line-clamp-3">
+        Merhaba! Ben Mochi. Konuşmak için aşağıdaki mikrofona dokun veya yüzüme tıkla.
+      </p>
+    </div>
+  </main>
+
+  <!-- BOTTOM CONTROLS BAR (Hidden in Face-Toy Mode) -->
+  <footer id="bottomBar" class="w-full max-w-lg mx-auto px-4 pb-5 pt-2 flex flex-col gap-3 z-20 transition-all duration-300">
+    <!-- Optional Quick Text Input Bar (collapsible) -->
+    <form id="textInputForm" class="hidden flex items-center gap-2">
+      <input
+        id="textPromptInput"
+        type="text"
+        placeholder="Mochi'ye bir şey yaz..."
+        autocomplete="off"
+        class="flex-1 bg-white/5 border border-white/15 rounded-2xl px-4 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/40"
+      />
+      <button type="submit" class="px-4 py-2.5 rounded-2xl font-medium text-sm text-zinc-950 active:scale-95 transition" style="background-color: var(--oled-color);">
+        Gönder
+      </button>
+    </form>
+
+    <!-- Main Action Row: Next Face | Push-to-Talk | Keyboard Toggle -->
+    <div class="flex items-center justify-between gap-3">
+      <!-- Next Mood Button (TTP223 NEXT equivalent) -->
+      <button id="nextFaceBtn" class="flex-1 py-3.5 px-3 rounded-2xl bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 flex flex-col items-center justify-center gap-1 transition">
+        <span class="text-base leading-none">😜</span>
+        <span class="text-[11px] font-medium text-zinc-300">Yüz Değiştir</span>
+      </button>
+
+      <!-- Push-to-Talk Big Button (TTP223 TALK equivalent) -->
+      <div class="relative flex-[1.6] flex items-center justify-center">
+        <div id="pttRing" class="hidden absolute inset-0 rounded-3xl border-2 pointer-events-none listening-ring" style="border-color: var(--oled-color);"></div>
+        <button id="pttBtn" class="w-full py-4 px-5 rounded-3xl font-semibold text-zinc-950 flex items-center justify-center gap-2.5 shadow-lg transition-all duration-150 active:scale-95" style="background-color: var(--oled-color);">
+          <svg id="micIcon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4m-4 0h8" />
+          </svg>
+          <span id="pttLabel" class="text-sm tracking-wide">Konuş</span>
+        </button>
+      </div>
+
+      <!-- Toggle Text Chat Input -->
+      <button id="toggleKeyboardBtn" class="flex-1 py-3.5 px-3 rounded-2xl bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 flex flex-col items-center justify-center gap-1 transition">
+        <span class="text-base leading-none">⌨️</span>
+        <span class="text-[11px] font-medium text-zinc-300">Yazarak Sor</span>
+      </button>
+    </div>
+  </footer>
+
+  <!-- TOAST MESSAGE BOX (Replaces alert()) -->
+  <div id="toastBox" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-900/95 border border-white/15 text-xs text-zinc-100 shadow-xl opacity-0 pointer-events-none transition-opacity duration-200">
+    Mesaj
+  </div>
+
+  <!-- SETTINGS MODAL / DRAWER (Captive Portal Setup Equivalent) -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-40 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="w-full max-w-lg max-h-[90dvh] bg-[#101116] border border-white/10 rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl">
+      <!-- Modal Header -->
+      <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-white" style="font-family: 'Fredoka', sans-serif;">Mochi Kurulum & API Ayarları</h2>
+          <p class="text-xs text-zinc-400">Anahtarınız yalnızca bu tarayıcıda saklanır.</p>
+        </div>
+        <button id="closeSettingsBtn" class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Modal Scrollable Content -->
+      <div class="p-5 overflow-y-auto space-y-5 text-sm">
+
+        <!-- OLED Color Theme Picker -->
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-2">OLED Ekran Rengi</label>
+          <div class="grid grid-cols-4 gap-2">
+            <button type="button" data-theme="#E89A8B" class="theme-swatch py-2 px-2 rounded-xl border border-white/15 bg-white/5 flex flex-col items-center gap-1 text-[11px]">
+              <span class="w-4 h-4 rounded-full" style="background:#E89A8B"></span>
+              <span>Mochi</span>
+            </button>
+            <button type="button" data-theme="#38BDF8" class="theme-swatch py-2 px-2 rounded-xl border border-white/15 bg-white/5 flex flex-col items-center gap-1 text-[11px]">
+              <span class="w-4 h-4 rounded-full" style="background:#38BDF8"></span>
+              <span>Cyber</span>
+            </button>
+            <button type="button" data-theme="#4ADE80" class="theme-swatch py-2 px-2 rounded-xl border border-white/15 bg-white/5 flex flex-col items-center gap-1 text-[11px]">
+              <span class="w-4 h-4 rounded-full" style="background:#4ADE80"></span>
+              <span>Matrix</span>
+            </button>
+            <button type="button" data-theme="#F8FAFC" class="theme-swatch py-2 px-2 rounded-xl border border-white/15 bg-white/5 flex flex-col items-center gap-1 text-[11px]">
+              <span class="w-4 h-4 rounded-full" style="background:#F8FAFC"></span>
+              <span>OLED Beyaz</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- AI Provider Selection -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="providerSelect" class="block text-xs font-medium text-zinc-400 mb-1.5">Yapay Zekâ Sağlayıcısı</label>
+            <select id="providerSelect" class="w-full bg-[#181A22] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none">
+              <option value="gemini">Google Gemini (Ücretsiz Kota)</option>
+              <option value="groq">Groq (Çok Hızlı - Llama 3.3)</option>
+              <option value="openai">OpenAI (GPT-4o-mini)</option>
+              <option value="openrouter">OpenRouter</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="modelInput" class="block text-xs font-medium text-zinc-400 mb-1.5">Model Adı</label>
+            <input id="modelInput" type="text" class="w-full bg-[#181A22] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none" />
+          </div>
+        </div>
+
+        <!-- API Key Input -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="apiKeyInput" class="text-xs font-medium text-zinc-400">API Anahtarı (Boşsa Demo Modu çalışır)</label>
+            <a id="apiHelpLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-[11px] underline opacity-80 hover:opacity-100" style="color: var(--oled-color);">Anahtar Al ↗</a>
+          </div>
+          <div class="flex gap-2">
+            <div class="relative flex-1">
+              <input id="apiKeyInput" type="password" placeholder="AIzaSy... veya gsk_... veya sk-..." class="w-full bg-[#181A22] border border-white/15 rounded-xl pl-3 pr-10 py-2.5 text-sm text-white focus:outline-none" />
+              <button type="button" id="toggleKeyVisibility" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white text-xs px-1">
+                Göster
+              </button>
+            </div>
+            <button type="button" id="testApiBtn" class="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-medium text-white whitespace-nowrap">
+              Test Et
+            </button>
+          </div>
+        </div>
+
+        <!-- Language & Voice Settings -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="langSelect" class="block text-xs font-medium text-zinc-400 mb-1.5">Konuşma Dili</label>
+            <select id="langSelect" class="w-full bg-[#181A22] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none">
+              <option value="tr-TR">Türkçe (tr-TR)</option>
+              <option value="en-US">English (en-US)</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="voiceSelect" class="block text-xs font-medium text-zinc-400 mb-1.5">Seslendirici (TTS)</label>
+            <select id="voiceSelect" class="w-full bg-[#181A22] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none">
+              <option value="">Varsayılan Sistem Sesi</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Pitch & Rate Sliders -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <div class="flex justify-between text-xs text-zinc-400 mb-1">
+              <span>Ses Tonu (Pitch)</span>
+              <span id="pitchVal">1.15</span>
+            </div>
+            <input id="pitchRange" type="range" min="0.7" max="1.6" step="0.05" value="1.15" class="w-full accent-white" />
+          </div>
+          <div>
+            <div class="flex justify-between text-xs text-zinc-400 mb-1">
+              <span>Konuşma Hızı</span>
+              <span id="rateVal">1.05</span>
+            </div>
+            <input id="rateRange" type="range" min="0.7" max="1.5" step="0.05" value="1.05" class="w-full accent-white" />
+          </div>
+        </div>
+
+        <!-- Persona Prompt -->
+        <div>
+          <label for="personaInput" class="block text-xs font-medium text-zinc-400 mb-1.5">Mochi Karakteri (System Prompt)</label>
+          <textarea id="personaInput" rows="2" class="w-full bg-[#181A22] border border-white/15 rounded-xl px-3 py-2 text-xs text-zinc-200 focus:outline-none"></textarea>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-5 py-4 border-t border-white/10 flex items-center justify-between gap-3 bg-[#0c0d11]">
+        <button type="button" id="clearHistoryBtn" class="px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-zinc-400">
+          Sohbeti Sıfırla
+        </button>
+        <button type="button" id="saveSettingsBtn" class="px-6 py-2.5 rounded-xl font-semibold text-sm text-zinc-950 active:scale-95 transition" style="background-color: var(--oled-color);">
+          Kaydet ve Kapat
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * DASAI MOCHI BOT — WEB EDITION
+     * Animated OLED Companion + Multi-Provider LLM + Speech-to-Text & TTS
+     */
+
+    // ---------------------------------------------------------
+    // 1. DEFAULT CONFIGURATION & PERSISTENT STATE
+    // ---------------------------------------------------------
+    const PROVIDER_DEFAULTS = {
+      gemini: {
+        model: 'gemini-2.5-flash',
+        helpUrl: 'https://aistudio.google.com/apikey',
+        label: 'Gemini AI'
+      },
+      groq: {
+        model: 'llama-3.3-70b-versatile',
+        helpUrl: 'https://console.groq.com/keys',
+        label: 'Groq AI'
+      },
+      openai: {
+        model: 'gpt-4o-mini',
+        helpUrl: 'https://platform.openai.com/api-keys',
+        label: 'OpenAI'
+      },
+      openrouter: {
+        model: 'google/gemini-2.0-flash-001',
+        helpUrl: 'https://openrouter.ai/keys',
+        label: 'OpenRouter'
+      }
+    };
+
+    const DEFAULT_PERSONA =
+      'Sen Dasai Mochi adında sevimli, zeki ve esprili bir cep robotusun. Kullanıcının masasında duruyorsun. Sesli okunacağı için cevapların kısa, doğal, samimi ve en fazla 2-3 cümle olsun. Emoji kullanma.';
+
+    const STORAGE_KEY = 'dasai_mochi_settings_v1';
+
+    let settings = {
+      theme: '#E89A8B',
+      provider: 'gemini',
+      model: 'gemini-2.5-flash',
+      apiKey: '',
+      lang: 'tr-TR',
+      voiceURI: '',
+      pitch: 1.15,
+      rate: 1.05,
+      persona: DEFAULT_PERSONA
+    };
+
+    // Runtime state
+    let botState = 'IDLE'; // 'IDLE' | 'LISTENING' | 'THINKING' | 'TALKING'
+    let currentMoodIndex = 0;
+    const IDLE_MOODS = ['normal', 'happy', 'sleepy', 'love', 'smug'];
+    let chatHistory = [];
+    let isToyMode = false;
+    let wakeLockSentinel = null;
+    let recognition = null;
+    let isListening = false;
+    let mouthAnimTimer = null;
+    let idleLoopTimer = null;
+
+    // ---------------------------------------------------------
+    // 2. DOM REFERENCES
+    // ---------------------------------------------------------
+    const els = {
+      topBar: document.getElementById('topBar'),
+      bottomBar: document.getElementById('bottomBar'),
+      exitToyModeBtn: document.getElementById('exitToyModeBtn'),
+      toyModeBtn: document.getElementById('toyModeBtn'),
+      wakeLockBtn: document.getElementById('wakeLockBtn'),
+      wakeLabel: document.getElementById('wakeLabel'),
+      modeBadge: document.getElementById('modeBadge'),
+      stateLabel: document.getElementById('stateLabel'),
+      faceStage: document.getElementById('faceStage'),
+      faceFeaturesGroup: document.getElementById('faceFeaturesGroup'),
+      thinkingDots: document.getElementById('thinkingDots'),
+      listeningWaves: document.getElementById('listeningWaves'),
+      blushLeft: document.getElementById('blushLeft'),
+      blushRight: document.getElementById('blushRight'),
+      // Eyes
+      leftEyeRect: document.getElementById('leftEyeRect'),
+      leftEyeShine: document.getElementById('leftEyeShine'),
+      leftEyeHappy: document.getElementById('leftEyeHappy'),
+      leftEyeSleepy: document.getElementById('leftEyeSleepy'),
+      leftEyeLove: document.getElementById('leftEyeLove'),
+      rightEyeRect: document.getElementById('rightEyeRect'),
+      rightEyeShine: document.getElementById('rightEyeShine'),
+      rightEyeHappy: document.getElementById('rightEyeHappy'),
+      rightEyeSleepy: document.getElementById('rightEyeSleepy'),
+      rightEyeLove: document.getElementById('rightEyeLove'),
+      leftBrow: document.getElementById('leftBrow'),
+      rightBrow: document.getElementById('rightBrow'),
+      // Mouths
+      mouthIdle: document.getElementById('mouthIdle'),
+      mouthTalk: document.getElementById('mouthTalk'),
+      mouthO: document.getElementById('mouthO'),
+      mouthThink: document.getElementById('mouthThink'),
+      // Transcript & Controls
+      userTranscript: document.getElementById('userTranscript'),
+      mochiReply: document.getElementById('mochiReply'),
+      pttBtn: document.getElementById('pttBtn'),
+      pttRing: document.getElementById('pttRing'),
+      pttLabel: document.getElementById('pttLabel'),
+      nextFaceBtn: document.getElementById('nextFaceBtn'),
+      toggleKeyboardBtn: document.getElementById('toggleKeyboardBtn'),
+      textInputForm: document.getElementById('textInputForm'),
+      textPromptInput: document.getElementById('textPromptInput'),
+      // Settings Modal
+      settingsModal: document.getElementById('settingsModal'),
+      openSettingsBtn: document.getElementById('openSettingsBtn'),
+      closeSettingsBtn: document.getElementById('closeSettingsBtn'),
+      saveSettingsBtn: document.getElementById('saveSettingsBtn'),
+      clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+      providerSelect: document.getElementById('providerSelect'),
+      modelInput: document.getElementById('modelInput'),
+      apiKeyInput: document.getElementById('apiKeyInput'),
+      apiHelpLink: document.getElementById('apiHelpLink'),
+      toggleKeyVisibility: document.getElementById('toggleKeyVisibility'),
+      testApiBtn: document.getElementById('testApiBtn'),
+      langSelect: document.getElementById('langSelect'),
+      voiceSelect: document.getElementById('voiceSelect'),
+      pitchRange: document.getElementById('pitchRange'),
+      pitchVal: document.getElementById('pitchVal'),
+      rateRange: document.getElementById('rateRange'),
+      rateVal: document.getElementById('rateVal'),
+      personaInput: document.getElementById('personaInput'),
+      toastBox: document.getElementById('toastBox')
+    };
+
+    // ---------------------------------------------------------
+    // 3. UTILITIES (TOAST, THEME, STORAGE)
+    // ---------------------------------------------------------
+    let toastTimeout = null;
+    function showToast(msg) {
+      els.toastBox.textContent = msg;
+      els.toastBox.classList.remove('opacity-0');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        els.toastBox.classList.add('opacity-0');
+      }, 2600);
+    }
+
+    function applyTheme(hexColor) {
+      const r = parseInt(hexColor.slice(1, 3), 16);
+      const g = parseInt(hexColor.slice(3, 5), 16);
+      const b = parseInt(hexColor.slice(5, 7), 16);
+      document.documentElement.style.setProperty('--oled-color', hexColor);
+      document.documentElement.style.setProperty('--oled-glow', `rgba(${r}, ${g}, ${b}, 0.45)`);
+      document.documentElement.style.setProperty('--oled-dim', `rgba(${r}, ${g}, ${b}, 0.14)`);
+    }
+
+    function loadSettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          settings = { ...settings, ...JSON.parse(raw) };
+        }
+      } catch (e) {
+        console.warn('Settings load failed:', e);
+      }
+      applyTheme(settings.theme);
+      updateModeBadge();
+    }
+
+    function saveSettingsToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      } catch (e) {
+        console.warn('Settings save failed:', e);
+      }
+      updateModeBadge();
+    }
+
+    function updateModeBadge() {
+      if (settings.apiKey && settings.apiKey.trim().length > 5) {
+        const info = PROVIDER_DEFAULTS[settings.provider];
+        els.modeBadge.textContent = info ? info.label : 'AI Aktif';
+        els.modeBadge.classList.remove('text-zinc-400');
+        els.modeBadge.classList.add('text-emerald-300', 'border-emerald-500/30');
+      } else {
+        els.modeBadge.textContent = 'Demo Modu';
+        els.modeBadge.classList.add('text-zinc-400');
+        els.modeBadge.classList.remove('text-emerald-300', 'border-emerald-500/30');
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 4. OLED FACE ANIMATION ENGINE
+    // ---------------------------------------------------------
+    function hideAllEyeVariants() {
+      [
+        els.leftEyeRect, els.leftEyeShine, els.leftEyeHappy, els.leftEyeSleepy, els.leftEyeLove,
+        els.rightEyeRect, els.rightEyeShine, els.rightEyeHappy, els.rightEyeSleepy, els.rightEyeLove,
+        els.leftBrow, els.rightBrow
+      ].forEach(el => el.classList.add('hidden'));
+    }
+
+    function hideAllMouthVariants() {
+      [els.mouthIdle, els.mouthTalk, els.mouthO, els.mouthThink].forEach(el => el.classList.add('hidden'));
+    }
+
+    function setEyeDimensions(height, yOffset = -26, rx = 22) {
+      els.leftEyeRect.setAttribute('height', height);
+      els.leftEyeRect.setAttribute('y', yOffset);
+      els.leftEyeRect.setAttribute('rx', rx);
+
+      els.rightEyeRect.setAttribute('height', height);
+      els.rightEyeRect.setAttribute('y', yOffset);
+      els.rightEyeRect.setAttribute('rx', rx);
+    }
+
+    function setGaze(dx, dy) {
+      els.faceFeaturesGroup.setAttribute('transform', `translate(${dx}, ${dy})`);
+    }
+
+    function renderExpression(mood = 'normal') {
+      hideAllEyeVariants();
+      hideAllMouthVariants();
+
+      if (botState === 'LISTENING') {
+        els.leftEyeRect.classList.remove('hidden');
+        els.rightEyeRect.classList.remove('hidden');
+        els.leftEyeShine.classList.remove('hidden');
+        els.rightEyeShine.classList.remove('hidden');
+        setEyeDimensions(60, -30, 24);
+        els.mouthO.classList.remove('hidden');
+        els.blushLeft.style.opacity = '0.35';
+        els.blushRight.style.opacity = '0.35';
+        return;
+      }
+
+      if (botState === 'THINKING') {
+        els.leftEyeRect.classList.remove('hidden');
+        els.rightEyeRect.classList.remove('hidden');
+        els.leftEyeShine.classList.remove('hidden');
+        els.rightEyeShine.classList.remove('hidden');
+        setEyeDimensions(44, -22, 20);
+        els.leftBrow.classList.remove('hidden');
+        els.rightBrow.classList.remove('hidden');
+        els.mouthThink.classList.remove('hidden');
+        setGaze(14, -12);
+        return;
+      }
+
+      if (botState === 'TALKING') {
+        els.leftEyeRect.classList.remove('hidden');
+        els.rightEyeRect.classList.remove('hidden');
+        els.leftEyeShine.classList.remove('hidden');
+        els.rightEyeShine.classList.remove('hidden');
+        setEyeDimensions(50, -25, 22);
+        els.mouthTalk.classList.remove('hidden');
+        els.blushLeft.style.opacity = '0.3';
+        els.blushRight.style.opacity = '0.3';
+        return;
+      }
+
+      // IDLE MOODS
+      els.blushLeft.style.opacity = '0.18';
+      els.blushRight.style.opacity = '0.18';
+
+      switch (mood) {
+        case 'happy':
+          els.leftEyeHappy.classList.remove('hidden');
+          els.rightEyeHappy.classList.remove('hidden');
+          els.mouthIdle.classList.remove('hidden');
+          els.blushLeft.style.opacity = '0.42';
+          els.blushRight.style.opacity = '0.42';
+          break;
+        case 'sleepy':
+          els.leftEyeSleepy.classList.remove('hidden');
+          els.rightEyeSleepy.classList.remove('hidden');
+          els.mouthO.classList.remove('hidden');
+          break;
+        case 'love':
+          els.leftEyeLove.classList.remove('hidden');
+          els.rightEyeLove.classList.remove('hidden');
+          els.mouthIdle.classList.remove('hidden');
+          els.blushLeft.style.opacity = '0.5';
+          els.blushRight.style.opacity = '0.5';
+          break;
+        case 'smug':
+          els.leftEyeRect.classList.remove('hidden');
+          els.rightEyeRect.classList.remove('hidden');
+          setEyeDimensions(32, -14, 14);
+          els.leftBrow.classList.remove('hidden');
+          els.rightBrow.classList.remove('hidden');
+          els.mouthIdle.classList.remove('hidden');
+          break;
+        default: // 'normal'
+          els.leftEyeRect.classList.remove('hidden');
+          els.rightEyeRect.classList.remove('hidden');
+          els.leftEyeShine.classList.remove('hidden');
+          els.rightEyeShine.classList.remove('hidden');
+          setEyeDimensions(52, -26, 22);
+          els.mouthIdle.classList.remove('hidden');
+          break;
+      }
+    }
+
+    function setBotState(newState) {
+      botState = newState;
+      els.thinkingDots.classList.toggle('hidden', newState !== 'THINKING');
+      els.listeningWaves.classList.toggle('hidden', newState !== 'LISTENING');
+
+      const stateNames = {
+        IDLE: 'IDLE · HAZIR',
+        LISTENING: 'DİNLİYOR...',
+        THINKING: 'DÜŞÜNÜYOR...',
+        TALKING: 'KONUŞUYOR'
+      };
+      els.stateLabel.textContent = stateNames[newState] || newState;
+
+      if (newState === 'TALKING') {
+        startMouthLipSync();
+      } else {
+        stopMouthLipSync();
+      }
+
+      if (newState === 'LISTENING') {
+        startListeningWaveAnim();
+      } else {
+        stopListeningWaveAnim();
+      }
+
+      if (newState === 'IDLE') {
+        setGaze(0, 0);
+        renderExpression(IDLE_MOODS[currentMoodIndex]);
+      } else {
+        renderExpression();
+      }
+    }
+
+    // Natural Blinking & Random Gaze Loop when IDLE
+    function triggerBlink() {
+      if (botState !== 'IDLE' && botState !== 'TALKING') return;
+      if (botState === 'IDLE' && IDLE_MOODS[currentMoodIndex] !== 'normal') return;
+
+      els.leftEyeShine.classList.add('hidden');
+      els.rightEyeShine.classList.add('hidden');
+      setEyeDimensions(6, -3, 3);
+
+      setTimeout(() => {
+        if (botState === 'IDLE' && IDLE_MOODS[currentMoodIndex] === 'normal') {
+          setEyeDimensions(52, -26, 22);
+          els.leftEyeShine.classList.remove('hidden');
+          els.rightEyeShine.classList.remove('hidden');
+        } else if (botState === 'TALKING') {
+          setEyeDimensions(50, -25, 22);
+          els.leftEyeShine.classList.remove('hidden');
+          els.rightEyeShine.classList.remove('hidden');
+        }
+      }, 135);
+    }
+
+    function startIdleBehaviorLoop() {
+      clearInterval(idleLoopTimer);
+      idleLoopTimer = setInterval(() => {
+        if (botState !== 'IDLE') return;
+
+        const roll = Math.random();
+        if (roll < 0.45) {
+          triggerBlink();
+        } else if (roll < 0.8) {
+          // Random glance
+          const gx = Math.floor((Math.random() - 0.5) * 26);
+          const gy = Math.floor((Math.random() - 0.5) * 14);
+          setGaze(gx, gy);
+        } else {
+          // Return center
+          setGaze(0, 0);
+        }
+      }, 2100);
+    }
+
+    // Lip-sync mouth modulation while talking
+    function startMouthLipSync() {
+      clearInterval(mouthAnimTimer);
+      mouthAnimTimer = setInterval(() => {
+        if (botState !== 'TALKING') return;
+        const h = 6 + Math.floor(Math.random() * 20);
+        const w = 22 + Math.floor(Math.random() * 18);
+        els.mouthTalk.setAttribute('height', h);
+        els.mouthTalk.setAttribute('y', -h / 2);
+        els.mouthTalk.setAttribute('width', w);
+        els.mouthTalk.setAttribute('x', -w / 2);
+
+        // Slight head bob while talking
+        const bobY = Math.floor((Math.random() - 0.5) * 5);
+        setGaze(0, bobY);
+      }, 115);
+    }
+
+    function stopMouthLipSync() {
+      clearInterval(mouthAnimTimer);
+    }
+
+    // Listening visualizer bars animation
+    let waveTimer = null;
+    function startListeningWaveAnim() {
+      clearInterval(waveTimer);
+      waveTimer = setInterval(() => {
+        const bars = [
+          document.getElementById('waveL1'),
+          document.getElementById('waveL2'),
+          document.getElementById('waveR1'),
+          document.getElementById('waveR2')
+        ];
+        bars.forEach(bar => {
+          if (!bar) return;
+          const h = 16 + Math.floor(Math.random() * 48);
+          bar.setAttribute('height', h);
+          bar.setAttribute('y', 100 - h / 2);
+        });
+      }, 140);
+    }
+
+    function stopListeningWaveAnim() {
+      clearInterval(waveTimer);
+    }
+
+    function cycleNextFaceMood() {
+      if (botState !== 'IDLE') return;
+      currentMoodIndex = (currentMoodIndex + 1) % IDLE_MOODS.length;
+      setGaze(0, 0);
+      renderExpression(IDLE_MOODS[currentMoodIndex]);
+    }
+
+    // ---------------------------------------------------------
+    // 5. TEXT-TO-SPEECH (SPEAKER OUTPUT)
+    // ---------------------------------------------------------
+    function populateVoices() {
+      if (!('speechSynthesis' in window)) return;
+      const voices = window.speechSynthesis.getVoices();
+      const currentVal = els.voiceSelect.value || settings.voiceURI;
+      els.voiceSelect.innerHTML = '<option value="">Varsayılan Sistem Sesi</option>';
+
+      voices.forEach(voice => {
+        const opt = document.createElement('option');
+        opt.value = voice.voiceURI;
+        opt.textContent = `${voice.name} (${voice.lang})`;
+        if (voice.voiceURI === currentVal) opt.selected = true;
+        els.voiceSelect.appendChild(opt);
+      });
+    }
+
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.onvoiceschanged = populateVoices;
+    }
+
+    function speakText(text) {
+      els.mochiReply.textContent = text;
+
+      if (!('speechSynthesis' in window)) {
+        // Fallback visual talking duration if TTS unavailable
+        setBotState('TALKING');
+        setTimeout(() => setBotState('IDLE'), Math.min(4500, Math.max(1500, text.length * 60)));
+        return;
+      }
+
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = settings.lang;
+      utterance.pitch = parseFloat(settings.pitch) || 1.15;
+      utterance.rate = parseFloat(settings.rate) || 1.05;
+
+      const voices = window.speechSynthesis.getVoices();
+      if (settings.voiceURI) {
+        const chosen = voices.find(v => v.voiceURI === settings.voiceURI);
+        if (chosen) utterance.voice = chosen;
+      } else {
+        // Prefer matching language voice automatically
+        const langPrefix = settings.lang.split('-')[0];
+        const autoVoice = voices.find(v => v.lang.toLowerCase().startsWith(langPrefix));
+        if (autoVoice) utterance.voice = autoVoice;
+      }
+
+      utterance.onstart = () => {
+        setBotState('TALKING');
+      };
+
+      utterance.onend = () => {
+        setBotState('IDLE');
+      };
+
+      utterance.onerror = () => {
+        setBotState('IDLE');
+      };
+
+      // Safety fallback in case mobile browser misses onend
+      setBotState('TALKING');
+      window.speechSynthesis.speak(utterance);
+    }
+
+    // ---------------------------------------------------------
+    // 6. AI PROVIDERS & DEMO FALLBACK ENGINE
+    // ---------------------------------------------------------
+    function generateDemoResponse(userText) {
+      const q = userText.toLowerCase();
+      if (q.includes('saat') || q.includes('kaç')) {
+        const now = new Date();
+        return `Şu an saat ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}. Masanda seninle takılmak çok keyifli!`;
+      }
+      if (q.includes('merhaba') || q.includes('selam') || q.includes('naber')) {
+        return 'Selam! Ben Mochi, senin mini masaüstü robotun. Sağ üstteki Ayarlar kısmından Gemini veya Groq anahtarını eklersen her konuda sohbet edebiliriz!';
+      }
+      if (q.includes('kimsin') || q.includes('adın')) {
+        return 'Ben Dasai Mochi! Normalde ESP32 çipinde yaşarım ama bugün senin telefon ekranına taşındım.';
+      }
+      return `Şu an Demo Modundayım ve "${userText}" dediğini duydum. Gerçek yapay zekâ cevapları için Ayarlar menüsünden ücretsiz bir Gemini veya Groq API anahtarı girebilirsin!`;
+    }
+
+    async function askAI(userText) {
+      setBotState('THINKING');
+      els.userTranscript.textContent = `Sen: "${userText}"`;
+      els.userTranscript.classList.remove('hidden');
+
+      const apiKey = (settings.apiKey || '').trim();
+      if (!apiKey) {
+        await new Promise(r => setTimeout(r, 750));
+        const demoReply = generateDemoResponse(userText);
+        speakText(demoReply);
+        return;
+      }
+
+      // Keep short rolling context (last 6 messages)
+      chatHistory.push({ role: 'user', content: userText });
+      if (chatHistory.length > 8) chatHistory = chatHistory.slice(-8);
+
+      try {
+        let replyText = '';
+
+        if (settings.provider === 'gemini') {
+          const model = settings.model || 'gemini-2.5-flash';
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+          const contents = chatHistory.map(m => ({
+            role: m.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: m.content }]
+          }));
+
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: {
+                parts: [{ text: settings.persona || DEFAULT_PERSONA }]
+              },
+              contents,
+              generationConfig: {
+                temperature: 0.7,
+                maxOutputTokens: 220
+              }
+            })
+          });
+
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData?.error?.message || `HTTP ${res.status}`);
+          }
+
+          const data = await res.json();
+          replyText = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Cevap alınamadı.';
+
+        } else {
+          // OpenAI-compatible endpoints (Groq, OpenAI, OpenRouter)
+          const endpoints = {
+            groq: 'https://api.groq.com/openai/v1/chat/completions',
+            openai: 'https://api.openai.com/v1/chat/completions',
+            openrouter: 'https://openrouter.ai/api/v1/chat/completions'
+          };
+
+          const url = endpoints[settings.provider] || endpoints.groq;
+          const messages = [
+            { role: 'system', content: settings.persona || DEFAULT_PERSONA },
+            ...chatHistory
+          ];
+
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey}`
+            },
+            body: JSON.stringify({
+              model: settings.model,
+              messages,
+              temperature: 0.7,
+              max_tokens: 220
+            })
+          });
+
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData?.error?.message || `HTTP ${res.status}`);
+          }
+
+          const data = await res.json();
+          replyText = data?.choices?.[0]?.message?.content || 'Cevap alınamadı.';
+        }
+
+        replyText = replyText.trim();
+        chatHistory.push({ role: 'assistant', content: replyText });
+        speakText(replyText);
+
+      } catch (err) {
+        console.error('AI Error:', err);
+        setBotState('IDLE');
+        const errMsg = `Bağlantı hatası: ${err.message}`;
+        els.mochiReply.textContent = errMsg;
+        showToast('API hatası oluştu, ayarları kontrol et.');
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 7. SPEECH RECOGNITION (PUSH-TO-TALK MICROPHONE)
+    // ---------------------------------------------------------
+    function initSpeechRecognition() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        return null;
+      }
+
+      const rec = new SpeechRecognition();
+      rec.continuous = false;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+
+      rec.onstart = () => {
+        isListening = true;
+        setBotState('LISTENING');
+        els.pttRing.classList.remove('hidden');
+        els.pttBtn.classList.add('ptt-active');
+        els.pttLabel.textContent = 'Dinliyorum...';
+      };
+
+      rec.onresult = (event) => {
+        let interim = '';
+        let final = '';
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          if (event.results[i].isFinal) {
+            final += event.results[i][0].transcript;
+          } else {
+            interim += event.results[i][0].transcript;
+          }
+        }
+
+        if (interim) {
+          els.userTranscript.textContent = `Dinleniyor: "${interim}"`;
+          els.userTranscript.classList.remove('hidden');
+        }
+
+        if (final && final.trim().length > 0) {
+          rec._capturedFinal = final.trim();
+        }
+      };
+
+      rec.onerror = (event) => {
+        isListening = false;
+        resetPttUI();
+        if (event.error === 'not-allowed') {
+          showToast('Mikrofon izni verilmedi. Yazarak da sorabilirsin.');
+        } else if (event.error !== 'aborted' && event.error !== 'no-speech') {
+          showToast(`Ses algılama hatası: ${event.error}`);
+        }
+        if (botState === 'LISTENING') setBotState('IDLE');
+      };
+
+      rec.onend = () => {
+        isListening = false;
+        resetPttUI();
+        const captured = rec._capturedFinal;
+        rec._capturedFinal = '';
+
+        if (captured) {
+          askAI(captured);
+        } else if (botState === 'LISTENING') {
+          setBotState('IDLE');
+        }
+      };
+
+      return rec;
+    }
+
+    function resetPttUI() {
+      els.pttRing.classList.add('hidden');
+      els.pttBtn.classList.remove('ptt-active');
+      els.pttLabel.textContent = 'Konuş';
+    }
+
+    function toggleListening() {
+      // Stop ongoing speech if user interrupts
+      if ('speechSynthesis' in window && window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
+      }
+
+      if (!recognition) {
+        recognition = initSpeechRecognition();
+      }
+
+      if (!recognition) {
+        showToast('Bu tarayıcı ses tanımayı desteklemiyor. Yazarak sorabilirsin!');
+        els.textInputForm.classList.remove('hidden');
+        els.textPromptInput.focus();
+        return;
+      }
+
+      if (isListening) {
+        recognition.stop();
+      } else {
+        recognition.lang = settings.lang || 'tr-TR';
+        recognition._capturedFinal = '';
+        try {
+          recognition.start();
+        } catch (e) {
+          console.warn(e);
+        }
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 8. SCREEN WAKE LOCK & FACE-TOY MODE
+    // ---------------------------------------------------------
+    async function toggleWakeLock() {
+      if (!('wakeLock' in navigator)) {
+        showToast('Bu tarayıcı ekran açık tutma özelliğini desteklemiyor.');
+        return;
+      }
+
+      if (wakeLockSentinel) {
+        await wakeLockSentinel.release();
+        wakeLockSentinel = null;
+        els.wakeLockBtn.classList.remove('border-emerald-400/50', 'text-emerald-300');
+        showToast('Ekran zaman aşımı normale döndü.');
+      } else {
+        try {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          els.wakeLockBtn.classList.add('border-emerald-400/50', 'text-emerald-300');
+          showToast('Ekran masaüstü modu için açık tutuluyor.');
+          wakeLockSentinel.addEventListener('release', () => {
+            wakeLockSentinel = null;
+            els.wakeLockBtn.classList.remove('border-emerald-400/50', 'text-emerald-300');
+          });
+        } catch (err) {
+          showToast('Ekran kilidi açık tutulamadı.');
+        }
+      }
+    }
+
+    function setToyMode(enabled) {
+      isToyMode = enabled;
+      els.topBar.classList.toggle('hidden', enabled);
+      els.bottomBar.classList.toggle('hidden', enabled);
+      els.exitToyModeBtn.classList.toggle('hidden', !enabled);
+      if (enabled) {
+        showToast('Yüz Oyuncağı Modu aktif. Yüzüme dokun!');
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 9. EVENT LISTENERS & INITIALIZATION
+    // ---------------------------------------------------------
+    // Tap on face stage -> cycle cute expressions + playful bounce
+    els.faceStage.addEventListener('click', () => {
+      if (botState === 'IDLE') {
+        cycleNextFaceMood();
+        setGaze(0, -8);
+        setTimeout(() => setGaze(0, 0), 180);
+      }
+    });
+
+    els.nextFaceBtn.addEventListener('click', () => {
+      cycleNextFaceMood();
+    });
+
+    els.pttBtn.addEventListener('click', () => {
+      toggleListening();
+    });
+
+    els.toggleKeyboardBtn.addEventListener('click', () => {
+      els.textInputForm.classList.toggle('hidden');
+      if (!els.textInputForm.classList.contains('hidden')) {
+        els.textPromptInput.focus();
+      }
+    });
+
+    els.textInputForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = els.textPromptInput.value.trim();
+      if (!val) return;
+      els.textPromptInput.value = '';
+      askAI(val);
+    });
+
+    els.toyModeBtn.addEventListener('click', () => setToyMode(true));
+    els.exitToyModeBtn.addEventListener('click', () => setToyMode(false));
+    els.wakeLockBtn.addEventListener('click', toggleWakeLock);
+
+    // Settings Modal Controls
+    els.openSettingsBtn.addEventListener('click', () => {
+      populateVoices();
+      els.providerSelect.value = settings.provider;
+      els.modelInput.value = settings.model;
+      els.apiKeyInput.value = settings.apiKey;
+      els.langSelect.value = settings.lang;
+      els.voiceSelect.value = settings.voiceURI;
+      els.pitchRange.value = settings.pitch;
+      els.pitchVal.textContent = settings.pitch;
+      els.rateRange.value = settings.rate;
+      els.rateVal.textContent = settings.rate;
+      els.personaInput.value = settings.persona;
+      els.apiHelpLink.href = PROVIDER_DEFAULTS[settings.provider]?.helpUrl || '#';
+      els.settingsModal.classList.remove('hidden');
+    });
+
+    els.closeSettingsBtn.addEventListener('click', () => {
+      els.settingsModal.classList.add('hidden');
+    });
+
+    els.providerSelect.addEventListener('change', (e) => {
+      const prov = e.target.value;
+      const def = PROVIDER_DEFAULTS[prov];
+      if (def) {
+        els.modelInput.value = def.model;
+        els.apiHelpLink.href = def.helpUrl;
+      }
+    });
+
+    document.querySelectorAll('.theme-swatch').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const hex = btn.getAttribute('data-theme');
+        settings.theme = hex;
+        applyTheme(hex);
+      });
+    });
+
+    els.toggleKeyVisibility.addEventListener('click', () => {
+      const isPass = els.apiKeyInput.type === 'password';
+      els.apiKeyInput.type = isPass ? 'text' : 'password';
+      els.toggleKeyVisibility.textContent = isPass ? 'Gizle' : 'Göster';
+    });
+
+    els.pitchRange.addEventListener('input', (e) => {
+      els.pitchVal.textContent = e.target.value;
+    });
+
+    els.rateRange.addEventListener('input', (e) => {
+      els.rateVal.textContent = e.target.value;
+    });
+
+    els.testApiBtn.addEventListener('click', async () => {
+      settings.provider = els.providerSelect.value;
+      settings.model = els.modelInput.value.trim();
+      settings.apiKey = els.apiKeyInput.value.trim();
+      if (!settings.apiKey) {
+        showToast('Test için önce bir API anahtarı yapıştır.');
+        return;
+      }
+      els.settingsModal.classList.add('hidden');
+      await askAI('Merhaba Mochi, bağlantı testi başarılı mı?');
+    });
+
+    els.clearHistoryBtn.addEventListener('click', () => {
+      chatHistory = [];
+      showToast('Sohbet geçmişi temizlendi.');
+    });
+
+    els.saveSettingsBtn.addEventListener('click', () => {
+      settings.provider = els.providerSelect.value;
+      settings.model = els.modelInput.value.trim() || PROVIDER_DEFAULTS[settings.provider].model;
+      settings.apiKey = els.apiKeyInput.value.trim();
+      settings.lang = els.langSelect.value;
+      settings.voiceURI = els.voiceSelect.value;
+      settings.pitch = parseFloat(els.pitchRange.value);
+      settings.rate = parseFloat(els.rateRange.value);
+      settings.persona = els.personaInput.value.trim() || DEFAULT_PERSONA;
+
+      saveSettingsToStorage();
+      els.settingsModal.classList.add('hidden');
+      showToast('Ayarlar kaydedildi!');
+    });
+
+    // Boot Sequence
+    window.addEventListener('load', () => {
+      loadSettings();
+      populateVoices();
+      setBotState('IDLE');
+      startIdleBehaviorLoop();
+    });
+  </script>
+</body>
+</html>
