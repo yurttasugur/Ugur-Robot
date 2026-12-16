@@ -514,9 +514,15 @@
       </div>
 
       <div class="field">
-        <label for="endpointInput">Chat Completions Endpoint URL</label>
+        <label for="endpointInput">Hedef Endpoint URL (Chat Completions)</label>
         <input type="url" id="endpointInput" placeholder="https://opencode.ai/zen/v1/chat/completions" />
         <div class="hint">OpenAI uyumlu <code>/v1/chat/completions</code> tam adresini girin. Boş bırakırsanız dahili demo çalışır.</div>
+      </div>
+
+      <div class="field">
+        <label for="proxyUrlInput">Cloudflare Proxy URL (İsteğe Bağlı — CORS için)</label>
+        <input type="url" id="proxyUrlInput" placeholder="https://robot-mochi-proxy.sbnspielrein.workers.dev" />
+        <div class="hint">Tarayıcıdan CORS engeli veren uç noktalar için Worker adresini girin. İstek <code>x-target-url</code> başlığıyla hedefe iletilir. Doğrudan erişim için boş bırakın.</div>
       </div>
 
       <div class="field">
@@ -551,8 +557,10 @@
   <script>
     // --- Configuration & Storage ---
     const STORAGE_KEY = "dasai_mochi_custom_endpoint_v1";
+    const DEFAULT_PROXY_URL = "https://robot-mochi-proxy.sbnspielrein.workers.dev";
     const DEFAULT_CONFIG = {
       endpoint: "",
+      proxyUrl: "",
       model: "demo-mode",
       apiKey: "",
       systemPrompt: "Sen masada duran sevimli, zeki ve kısa konuşan mini robot Dasai Mochi'sin. Türkçe cevap ver, yanıtların en fazla 1-2 kısa cümle olsun.",
@@ -563,31 +571,37 @@
     const PRESETS = {
       opencode: {
         endpoint: "https://opencode.ai/zen/v1/chat/completions",
+        proxyUrl: DEFAULT_PROXY_URL,
         model: "grok-code",
         apiKey: ""
       },
       openrouter: {
         endpoint: "https://openrouter.ai/api/v1/chat/completions",
+        proxyUrl: "",
         model: "meta-llama/llama-3.3-70b-instruct:free",
         apiKey: ""
       },
       groq: {
         endpoint: "https://api.groq.com/openai/v1/chat/completions",
+        proxyUrl: "",
         model: "llama-3.3-70b-versatile",
         apiKey: ""
       },
       gemini: {
         endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        proxyUrl: "",
         model: "gemini-2.5-flash",
         apiKey: ""
       },
       local: {
         endpoint: "http://localhost:11434/v1/chat/completions",
+        proxyUrl: "",
         model: "llama3.2",
         apiKey: ""
       },
       demo: {
         endpoint: "",
+        proxyUrl: "",
         model: "demo-mode",
         apiKey: ""
       }
@@ -629,6 +643,7 @@
     const settingsModal = document.getElementById("settingsModal");
     const closeModalBtn = document.getElementById("closeModalBtn");
     const endpointInput = document.getElementById("endpointInput");
+    const proxyUrlInput = document.getElementById("proxyUrlInput");
     const modelInput = document.getElementById("modelInput");
     const apiKeyInput = document.getElementById("apiKeyInput");
     const systemPromptInput = document.getElementById("systemPromptInput");
@@ -641,7 +656,8 @@
 
     function updateBadges() {
       const m = (config.model || "").trim() || (config.endpoint ? "custom-model" : "demo-mode");
-      modelBadge.textContent = config.endpoint ? m : "demo-mode";
+      const viaProxy = Boolean((config.endpoint || "").trim() && (config.proxyUrl || "").trim());
+      modelBadge.textContent = config.endpoint ? (viaProxy ? `${m} · proxy` : m) : "demo-mode";
       muteBtn.textContent = config.ttsEnabled ? "🔊 Ses Açık" : "🔇 Sessiz";
       camPip.classList.toggle("visible", camActive && config.showPip);
     }
@@ -1255,55 +1271,141 @@
       return "Şu an demo modundayım. Sağ üstteki ⚙️ Endpoint butonundan kendi ücretsiz AI adresini ve model adını girebilirsin.";
     }
 
+    function buildChatRequest({ endpoint, proxyUrl, apiKey }) {
+      const cleanEndpoint = (endpoint || "").trim();
+      const cleanProxy = (proxyUrl || "").trim();
+      const cleanKey = (apiKey || "").trim();
+
+      const headers = { "Content-Type": "application/json" };
+      if (cleanKey) {
+        headers["Authorization"] = `Bearer ${cleanKey}`;
+      }
+
+      const usingProxy = Boolean(cleanProxy);
+      if (usingProxy) {
+        headers["x-target-url"] = cleanEndpoint;
+      }
+
+      return {
+        fetchUrl: usingProxy ? cleanProxy : cleanEndpoint,
+        usingProxy,
+        headers
+      };
+    }
+
+    async function extractHttpErrorMessage(res) {
+      const raw = await res.text().catch(() => "");
+      let detail = raw.slice(0, 160).trim();
+      try {
+        const parsed = JSON.parse(raw);
+        detail = parsed?.error?.message || parsed?.message || parsed?.error || detail;
+      } catch {
+        // düz metin hatası
+      }
+
+      if (res.status === 429) {
+        return `HTTP 429 (Kota / Hız Limiti): ${detail || "Çok fazla istek veya ücretsiz kullanım limiti doldu."}`;
+      }
+      if (res.status === 400 || res.status === 404) {
+        return `HTTP ${res.status} (Yanlış Path veya Model ID): ${detail || "Endpoint URL yolunu veya model adını kontrol edin."}`;
+      }
+      if (res.status === 401 || res.status === 403) {
+        return `HTTP ${res.status} (Yetki / Origin Hatası): ${detail || "API key veya Worker ALLOWED_ORIGIN iznini kontrol edin."}`;
+      }
+      if (res.status >= 500) {
+        return `HTTP ${res.status} (Sunucu / Proxy Hatası): ${detail || "Hedef sunucu yanıt veremedi."}`;
+      }
+      return `HTTP ${res.status}: ${detail || "Bilinmeyen hata"}`;
+    }
+
+    async function sendChatCompletion({
+      endpoint,
+      proxyUrl,
+      apiKey,
+      model,
+      messages,
+      maxTokens = 180,
+      temperature = 0.7,
+      timeoutMs = 25000
+    }) {
+      const { fetchUrl, usingProxy, headers } = buildChatRequest({ endpoint, proxyUrl, apiKey });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+      try {
+        const res = await fetch(fetchUrl, {
+          method: "POST",
+          headers,
+          signal: controller.signal,
+          body: JSON.stringify({
+            model: (model || "").trim() || "gpt-4o-mini",
+            messages,
+            max_tokens: maxTokens,
+            temperature
+          })
+        });
+
+        if (!res.ok) {
+          throw new Error(await extractHttpErrorMessage(res));
+        }
+
+        const data = await res.json();
+        const reply =
+          data?.choices?.[0]?.message?.content ||
+          data?.message?.content ||
+          data?.response ||
+          "";
+
+        if (!reply || !String(reply).trim()) {
+          throw new Error("Endpoint boş yanıt döndürdü.");
+        }
+        return String(reply).trim();
+      } catch (err) {
+        if (err?.name === "AbortError") {
+          throw new Error(`İstek zaman aşımına uğradı (${Math.round(timeoutMs / 1000)} sn).`);
+        }
+        const msg = err?.message || "";
+        if (msg.includes("Failed to fetch") || msg.includes("NetworkError")) {
+          throw new Error(
+            usingProxy
+              ? "CORS / Ağ hatası (Proxy): Worker adresine ulaşılamadı veya ALLOWED_ORIGIN eşleşmiyor."
+              : "CORS / Ağ hatası: Tarayıcıdan doğrudan erişim engellendi. Ayarlardan Cloudflare Proxy URL girin."
+          );
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function callCustomEndpoint(userText) {
       const endpoint = (config.endpoint || "").trim();
       if (!endpoint) {
         return demoFallbackReply(userText);
       }
 
-      const headers = {
-        "Content-Type": "application/json"
-      };
-      if ((config.apiKey || "").trim()) {
-        headers["Authorization"] = `Bearer ${config.apiKey.trim()}`;
-      }
-
-      chatHistory.push({ role: "user", content: userText });
-      if (chatHistory.length > 8) chatHistory = chatHistory.slice(-8);
-
+      const recentHistory = chatHistory.slice(-7);
       const messages = [
         { role: "system", content: config.systemPrompt || DEFAULT_CONFIG.systemPrompt },
-        ...chatHistory
+        ...recentHistory,
+        { role: "user", content: userText }
       ];
 
-      const body = {
-        model: (config.model || "").trim() || "gpt-4o-mini",
+      const reply = await sendChatCompletion({
+        endpoint,
+        proxyUrl: config.proxyUrl,
+        apiKey: config.apiKey,
+        model: config.model,
         messages,
-        max_tokens: 180,
-        temperature: 0.7
-      };
-
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body)
+        maxTokens: 180,
+        temperature: 0.7,
+        timeoutMs: 25000
       });
 
-      if (!res.ok) {
-        const errText = await res.text().catch(() => "");
-        throw new Error(`HTTP ${res.status}: ${errText.slice(0, 120)}`);
-      }
-
-      const data = await res.json();
-      const reply =
-        data?.choices?.[0]?.message?.content ||
-        data?.message?.content ||
-        data?.response ||
-        "";
-
-      if (!reply) throw new Error("Endpoint boş yanıt döndürdü.");
-      chatHistory.push({ role: "assistant", content: reply.trim() });
-      return reply.trim();
+      chatHistory.push({ role: "user", content: userText });
+      chatHistory.push({ role: "assistant", content: reply });
+      if (chatHistory.length > 8) chatHistory = chatHistory.slice(-8);
+      return reply;
     }
 
     async function handleUserMessage(text) {
@@ -1317,10 +1419,7 @@
         speakText(reply);
       } catch (err) {
         setBotState("idle");
-        const isCorsOrNet = err.message.includes("Failed to fetch") || err.message.includes("NetworkError");
-        subtitleBox.textContent = isCorsOrNet
-          ? "Bağlantı/CORS hatası: Endpoint adresinin HTTPS ve tarayıcı erişimine açık olduğundan emin olun."
-          : `Hata: ${err.message}`;
+        subtitleBox.textContent = `Hata: ${err.message}`;
       }
     }
 
@@ -1341,6 +1440,7 @@
     // --- Settings Modal Logic ---
     settingsBtn.addEventListener("click", () => {
       endpointInput.value = config.endpoint || "";
+      proxyUrlInput.value = config.proxyUrl || "";
       modelInput.value = config.model || "";
       apiKeyInput.value = config.apiKey || "";
       systemPromptInput.value = config.systemPrompt || DEFAULT_CONFIG.systemPrompt;
@@ -1358,6 +1458,7 @@
         const p = PRESETS[chip.dataset.preset];
         if (!p) return;
         endpointInput.value = p.endpoint;
+        proxyUrlInput.value = p.proxyUrl || "";
         modelInput.value = p.model;
         if (p.apiKey !== undefined) apiKeyInput.value = p.apiKey;
       });
@@ -1365,6 +1466,7 @@
 
     saveSettingsBtn.addEventListener("click", () => {
       config.endpoint = endpointInput.value.trim();
+      config.proxyUrl = proxyUrlInput.value.trim();
       config.model = modelInput.value.trim() || (config.endpoint ? "custom-model" : "demo-mode");
       config.apiKey = apiKeyInput.value.trim();
       config.systemPrompt = systemPromptInput.value.trim() || DEFAULT_CONFIG.systemPrompt;
@@ -1372,13 +1474,15 @@
       chatHistory = [];
       saveConfig();
       settingsModal.classList.remove("open");
+      const modeLabel = config.proxyUrl ? `${config.model} (Proxy)` : config.model;
       subtitleBox.textContent = config.endpoint
-        ? `Kaydedildi! Model: ${config.model}`
+        ? `Kaydedildi! Model: ${modeLabel}`
         : "Demo modu aktif edildi.";
     });
 
     testConnBtn.addEventListener("click", async () => {
       const ep = endpointInput.value.trim();
+      const px = proxyUrlInput.value.trim();
       const mdl = modelInput.value.trim() || "gpt-4o-mini";
       const key = apiKeyInput.value.trim();
 
@@ -1390,34 +1494,27 @@
       }
 
       testResult.style.color = "#ffd166";
-      testResult.textContent = "Bağlantı test ediliyor...";
+      testResult.textContent = px
+        ? "Proxy üzerinden bağlantı test ediliyor..."
+        : "Doğrudan bağlantı test ediliyor...";
 
       try {
-        const headers = { "Content-Type": "application/json" };
-        if (key) headers["Authorization"] = `Bearer ${key}`;
-
-        const res = await fetch(ep, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            model: mdl,
-            messages: [{ role: "user", content: "Kısaca merhaba de." }],
-            max_tokens: 30
-          })
+        const sample = await sendChatCompletion({
+          endpoint: ep,
+          proxyUrl: px,
+          apiKey: key,
+          model: mdl,
+          messages: [{ role: "user", content: "Kısaca merhaba de." }],
+          maxTokens: 30,
+          temperature: 0.7,
+          timeoutMs: 15000
         });
 
-        if (!res.ok) {
-          const t = await res.text().catch(() => "");
-          throw new Error(`HTTP ${res.status} — ${t.slice(0, 140)}`);
-        }
-
-        const json = await res.json();
-        const sample = json?.choices?.[0]?.message?.content || "Yanıt alındı";
         testResult.style.color = "#6ee7b7";
-        testResult.textContent = `Başarılı! Örnek yanıt: "${sample.trim()}"`;
+        testResult.textContent = `Başarılı! Örnek yanıt: "${sample}"`;
       } catch (err) {
         testResult.style.color = "#fb7185";
-        testResult.textContent = `Bağlantı başarısız: ${err.message} (CORS veya HTTPS engeli olabilir)`;
+        testResult.textContent = `Bağlantı başarısız: ${err.message}`;
       }
     });
 
