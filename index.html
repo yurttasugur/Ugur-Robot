@@ -590,7 +590,7 @@
       gemini: {
         endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
         proxyUrl: "",
-        model: "gemini-2.5-flash",
+        model: "gemini-3.5-flash-lite",
         apiKey: ""
       },
       local: {
@@ -1178,39 +1178,83 @@
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     let recognition = null;
     let isListening = false;
+    let lastInterim = "";
+    let hasSubmittedResult = false;
+    let ttsFallbackTimer = null;
+
+    function resetPttButton() {
+      isListening = false;
+      pttBtn.classList.remove("listening");
+      pttBtn.textContent = "🎙️ Konuş";
+    }
+
+    function submitVoiceTranscript(rawText) {
+      const clean = (rawText || "").trim();
+      if (!clean || hasSubmittedResult) return;
+      hasSubmittedResult = true;
+      subtitleBox.textContent = `Sen: "${clean}"`;
+      handleUserMessage(clean);
+    }
 
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
       recognition.lang = "tr-TR";
-      recognition.interimResults = false;
+      recognition.continuous = false;
+      recognition.interimResults = true;
       recognition.maxAlternatives = 1;
 
       recognition.onstart = () => {
         isListening = true;
+        lastInterim = "";
+        hasSubmittedResult = false;
         pttBtn.classList.add("listening");
         pttBtn.textContent = "⏹️ Dinliyor...";
         setBotState("listening");
-        subtitleBox.textContent = "Seni dinliyorum...";
+        subtitleBox.textContent = "Seni dinliyorum, konuşabilirsin...";
       };
 
       recognition.onresult = (event) => {
-        const transcript = event.results[0][0].transcript;
-        subtitleBox.textContent = `Sen: "${transcript}"`;
-        handleUserMessage(transcript);
+        let finalChunk = "";
+        let interimChunk = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const text = event.results[i][0]?.transcript || "";
+          if (event.results[i].isFinal) {
+            finalChunk += text;
+          } else {
+            interimChunk += text;
+          }
+        }
+        if (interimChunk.trim()) {
+          lastInterim = interimChunk.trim();
+          subtitleBox.textContent = `Algılanıyor: "${lastInterim}"`;
+        }
+        if (finalChunk.trim()) {
+          lastInterim = finalChunk.trim();
+          submitVoiceTranscript(lastInterim);
+        }
       };
 
       recognition.onerror = (e) => {
-        isListening = false;
-        pttBtn.classList.remove("listening");
-        pttBtn.textContent = "🎙️ Konuş";
+        resetPttButton();
+        if (hasSubmittedResult) return;
         setBotState("idle");
-        subtitleBox.textContent = `Ses algılanamadı (${e.error}). HTTPS bağlantısı ve mikrofon iznini kontrol edin.`;
+        const errMap = {
+          "not-allowed": "Mikrofon izni verilmedi. Tarayıcı adres çubuğundan mikrofon iznini açın.",
+          "service-not-allowed": "Ses tanıma servisi bu tarayıcıda engellendi.",
+          "no-speech": "Ses duyulmadı. Mikrofona biraz daha yakın ve net konuşun.",
+          "audio-capture": "Mikrofon bulunamadı veya başka bir uygulama kullanıyor.",
+          "network": "Ses tanıma için internet/Google servis bağlantısı kurulamadı.",
+          "aborted": "Dinleme durduruldu."
+        };
+        subtitleBox.textContent = errMap[e.error] || `Ses algılanamadı (${e.error}).`;
       };
 
       recognition.onend = () => {
-        isListening = false;
-        pttBtn.classList.remove("listening");
-        pttBtn.textContent = "🎙️ Konuş";
+        resetPttButton();
+        if (!hasSubmittedResult && lastInterim.trim()) {
+          submitVoiceTranscript(lastInterim);
+          return;
+        }
         if (face.state === "listening") setBotState("idle");
       };
     }
@@ -1224,21 +1268,33 @@
         recognition.stop();
       } else {
         window.speechSynthesis?.cancel();
-        recognition.start();
+        clearTimeout(ttsFallbackTimer);
+        try {
+          recognition.start();
+        } catch (err) {
+          resetPttButton();
+          subtitleBox.textContent = `Mikrofon başlatılamadı: ${err.message}`;
+        }
       }
     });
 
     muteBtn.addEventListener("click", () => {
       config.ttsEnabled = !config.ttsEnabled;
-      if (!config.ttsEnabled) window.speechSynthesis?.cancel();
+      if (!config.ttsEnabled) {
+        window.speechSynthesis?.cancel();
+        clearTimeout(ttsFallbackTimer);
+      }
       saveConfig();
     });
 
     function speakText(text) {
       subtitleBox.textContent = text;
+      clearTimeout(ttsFallbackTimer);
+      const fallbackMs = Math.min(8000, Math.max(1800, text.length * 70));
+
       if (!config.ttsEnabled || !("speechSynthesis" in window)) {
         setBotState("talking");
-        setTimeout(() => setBotState("idle"), Math.min(3500, Math.max(1200, text.length * 55)));
+        ttsFallbackTimer = setTimeout(() => setBotState("idle"), Math.min(3500, fallbackMs));
         return;
       }
 
@@ -1248,10 +1304,17 @@
       utter.rate = 1.04;
       utter.pitch = 1.12;
 
-      utter.onstart = () => setBotState("talking");
-      utter.onend = () => setBotState("idle");
-      utter.onerror = () => setBotState("idle");
+      const finishTalking = () => {
+        clearTimeout(ttsFallbackTimer);
+        if (face.state === "talking") setBotState("idle");
+      };
 
+      utter.onstart = () => setBotState("talking");
+      utter.onend = finishTalking;
+      utter.onerror = finishTalking;
+
+      setBotState("talking");
+      ttsFallbackTimer = setTimeout(finishTalking, fallbackMs);
       window.speechSynthesis.speak(utter);
     }
 
